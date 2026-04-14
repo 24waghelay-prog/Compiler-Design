@@ -1,0 +1,122 @@
+"""
+Three Address Code (TAC) to Control Flow Graph (CFG)
+with Leader Detection, Dominators, Back Edges and Natural Loops
+Starting address: 100
+"""
+
+from collections import defaultdict
+
+# STEP 1 : Define TAC instructions
+def get_sample_tac():
+    instructions = [
+        (100, "i = 1"),
+        (101, "sum = 0"),
+        (102, "if i > 10 goto 108"),
+        (103, "t1 = sum + i"),
+        (104, "sum = t1"),
+        (105, "t2 = i + 1"),
+        (106, "i = t2"),
+        (107, "goto 102"),
+        (108, "print sum"),
+    ]
+    return instructions
+
+# STEP 2 : Identify LEADERS
+def find_leaders(instructions):
+    addrs = [addr for addr, _ in instructions]
+    leaders = set()
+    leaders.add(addrs[0])   # Rule 1
+    for i, (addr, instr) in enumerate(instructions):
+        if instr.startswith("goto"):
+            leaders.add(int(instr.split()[-1]))  # Rule 2
+        elif instr.startswith("if"):
+            leaders.add(int(instr.split()[-1]))  # Rule 2
+            if i + 1 < len(instructions):
+                leaders.add(instructions[i+1][0])  # Rule 3
+    return sorted(leaders)
+
+# STEP 3 : Build BASIC BLOCKS
+def build_basic_blocks(instructions, leaders):
+    leaders_set = set(leaders)
+    blocks, addr_to_block = {}, {}
+    current = None
+    for addr, instr in instructions:
+        if addr in leaders_set:
+            current = addr
+            blocks[current] = []
+        if current is not None:
+            blocks[current].append((addr, instr))
+            addr_to_block[addr] = current
+    return blocks, addr_to_block
+
+# STEP 4 : Build CFG
+def build_cfg(blocks, addr_to_block):
+    sorted_ids = sorted(blocks.keys())
+    succ, pred = defaultdict(list), defaultdict(list)
+    for idx, bid in enumerate(sorted_ids):
+        last_addr, last = blocks[bid][-1]
+        if last.startswith("goto"):
+            t = addr_to_block.get(int(last.split()[-1]))
+            if t: succ[bid].append(t); pred[t].append(bid)
+        elif last.startswith("if"):
+            t = addr_to_block.get(int(last.split()[-1]))
+            if t: succ[bid].append(t); pred[t].append(bid)
+            if idx+1 < len(sorted_ids):
+                nb = sorted_ids[idx+1]
+                succ[bid].append(nb); pred[nb].append(bid)
+        else:
+            if idx+1 < len(sorted_ids):
+                nb = sorted_ids[idx+1]
+                succ[bid].append(nb); pred[nb].append(bid)
+    return dict(succ), dict(pred)
+
+# STEP 5 : Compute DOMINATORS
+def compute_dominators(blocks, predecessors):
+    sorted_ids = sorted(blocks.keys())
+    entry = sorted_ids[0]
+    all_b = set(sorted_ids)
+    dom = {entry: {entry}}
+    for b in sorted_ids:
+        if b != entry: dom[b] = set(all_b)
+    changed = True
+    while changed:
+        changed = False
+        for b in sorted_ids:
+            if b == entry: continue
+            preds = predecessors.get(b, [])
+            new = (set(all_b) if not preds else
+                   set.intersection(*[dom[p] for p in preds])) | {b}
+            if new != dom[b]: dom[b] = new; changed = True
+    return dom
+
+# STEP 6 : Find BACK EDGES
+def find_back_edges(successors, dominators):
+    return [(s, d) for s, dests in successors.items()
+            for d in dests if d in dominators.get(s, set())]
+
+# STEP 7 : Find NATURAL LOOP
+def find_natural_loop(back_edge, predecessors):
+    tail, header = back_edge
+    loop, stack = {header, tail}, [tail] if tail != header else []
+    while stack:
+        node = stack.pop()
+        for p in predecessors.get(node, []):
+            if p not in loop:
+                loop.add(p); stack.append(p)
+    return loop
+
+def main(tac=None):
+    instructions = tac or get_sample_tac()
+    leaders = find_leaders(instructions)
+    blocks, amap = build_basic_blocks(instructions, leaders)
+    succ, pred = build_cfg(blocks, amap)
+    dom  = compute_dominators(blocks, pred)
+    back = find_back_edges(succ, dom)
+    print("Leaders:", leaders)
+    print("Back Edges:", back)
+    for be in back:
+        print("Natural Loop:", find_natural_loop(be, pred))
+
+if __name__ == "__main__":
+    main()
+
